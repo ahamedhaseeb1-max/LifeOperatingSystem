@@ -1,0 +1,1103 @@
+import { useState, useEffect, useCallback, useRef } from "react";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DESIGN TOKENS
+// Palette: deep navy command center with electric indigo accents, 
+// warm amber for accountability, and slate surfaces — functional precision
+// ─────────────────────────────────────────────────────────────────────────────
+const T = {
+  bg: "#0A0D14",
+  surface: "#111520",
+  surfaceHover: "#161B2E",
+  surfaceActive: "#1C2340",
+  border: "#1E2538",
+  borderLight: "#252D45",
+  accent: "#5B6AFF",
+  accentHover: "#6B79FF",
+  accentDim: "#5B6AFF22",
+  amber: "#F59E0B",
+  amberDim: "#F59E0B22",
+  red: "#EF4444",
+  redDim: "#EF444422",
+  green: "#10B981",
+  greenDim: "#10B98122",
+  purple: "#8B5CF6",
+  purpleDim: "#8B5CF622",
+  cyan: "#06B6D4",
+  textPrimary: "#E8EAF0",
+  textSecondary: "#8892B0",
+  textMuted: "#4A5578",
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INITIAL DATA
+// ─────────────────────────────────────────────────────────────────────────────
+const LIFE_AREAS = ["Work", "Health", "Learning", "Finance", "Family", "Spiritual", "Personal Growth"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const today = new Date();
+const dayName = DAYS[today.getDay()];
+
+const INITIAL_STATE = {
+  goals: [
+    { id: 1, title: "Get Fit", area: "Health", progress: 35, streak: 4, status: "active", missedDays: 2, lastActive: "2d ago", tasks: ["Morning run 20min", "100 pushups daily", "Meal prep Sunday", "Track calories", "Sleep 8hrs"], completedTasks: [0, 3] },
+    { id: 2, title: "Learn SQL", area: "Learning", progress: 60, streak: 12, status: "active", missedDays: 0, lastActive: "today", tasks: ["Complete SELECT basics", "Practice JOINs", "Build sample DB", "Write complex queries"], completedTasks: [0, 1] },
+    { id: 3, title: "Launch Side Business", area: "Work", progress: 15, streak: 0, status: "stalled", missedDays: 12, lastActive: "12d ago", tasks: ["Validate idea", "Build MVP", "Find first customer", "Set up payments"], completedTasks: [] },
+  ],
+  habits: [
+    { id: 1, name: "Morning Routine", area: "Health", streak: 7, longest: 21, rate: 78, completedToday: true, weekData: [1,1,0,1,1,1,1] },
+    { id: 2, name: "Read 20 Pages", area: "Learning", streak: 12, longest: 30, rate: 85, completedToday: false, weekData: [1,1,1,0,1,1,1] },
+    { id: 3, name: "No Social Media AM", area: "Personal Growth", streak: 3, longest: 14, rate: 60, completedToday: true, weekData: [0,1,0,1,1,1,0] },
+    { id: 4, name: "Evening Journaling", area: "Spiritual", streak: 0, longest: 8, rate: 40, completedToday: false, weekData: [0,0,1,0,1,0,0] },
+    { id: 5, name: "Cold Shower", area: "Health", streak: 5, longest: 5, rate: 70, completedToday: false, weekData: [1,1,0,1,1,1,0] },
+  ],
+  tasks: [
+    { id: 1, title: "Complete SQL JOIN exercises", goal: "Learn SQL", due: "Today", priority: "high", snoozed: 1, status: "pending" },
+    { id: 2, title: "Morning run", goal: "Get Fit", due: "Today", priority: "high", snoozed: 0, status: "pending" },
+    { id: 3, title: "Validate business idea with 5 people", goal: "Launch Side Business", due: "Overdue", priority: "high", snoozed: 4, status: "overdue" },
+    { id: 4, title: "Meal prep for the week", goal: "Get Fit", due: "Today", priority: "medium", snoozed: 2, status: "pending" },
+    { id: 5, title: "Read SQL chapter 4", goal: "Learn SQL", due: "Tomorrow", priority: "medium", snoozed: 0, status: "upcoming" },
+  ],
+  notes: [
+    { id: 1, title: "Business Idea - AI Meal Planner", content: "An app that generates weekly meal plans based on nutritional goals and preferences...", area: "Work", type: "quick", created: "2h ago", tags: ["idea", "business"] },
+    { id: 2, title: "SQL Notes - JOINs", content: "INNER JOIN returns matching rows. LEFT JOIN returns all left table rows...", area: "Learning", type: "knowledge", created: "1d ago", tags: ["sql", "learning"] },
+    { id: 3, title: "Weekly Reflection - June Week 3", content: "Wins: Consistent SQL study. Struggles: Exercise routine fell off...", area: "Personal Growth", type: "journal", created: "3d ago", tags: ["reflection"] },
+  ],
+  shopping: [
+    { id: 1, name: "Protein Powder", qty: 1, category: "Health", recurring: true, done: false },
+    { id: 2, name: "Greek Yogurt", qty: 6, category: "Groceries", recurring: true, done: true },
+    { id: 3, name: "New Notebook", qty: 2, category: "Stationery", recurring: false, done: false },
+  ],
+  scores: { life: 67, execution: 54, accountability: 72, focus: 61 },
+  completedToday: 3,
+  totalToday: 7,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AI COACH MESSAGES
+// ─────────────────────────────────────────────────────────────────────────────
+const COACH_PROMPTS = {
+  stalled: (goal) => `⚡ "${goal.title}" has been inactive for ${goal.missedDays} days. You committed to this. What's the actual obstacle?`,
+  snoozed: (task) => `"${task.title}" has been snoozed ${task.snoozed} times. This is avoidance, not scheduling.`,
+  declining: () => "Your execution score dropped 12 points this week. You're building a habit of quitting.",
+  streak: (habit) => `You're 1 day from breaking your ${habit.name} streak. Don't let it die tonight.`,
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UTILITY COMPONENTS
+// ─────────────────────────────────────────────────────────────────────────────
+const css = (obj) => Object.entries(obj).map(([k, v]) => `${k.replace(/([A-Z])/g, '-$1').toLowerCase()}:${v}`).join(';');
+
+function ScoreRing({ score, size = 56, color = T.accent, label }) {
+  const r = (size - 8) / 2;
+  const circ = 2 * Math.PI * r;
+  const dash = (score / 100) * circ;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+      <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={T.border} strokeWidth={5} />
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth={5}
+          strokeDasharray={`${dash} ${circ}`} strokeLinecap="round"
+          style={{ transition: "stroke-dasharray 1s ease" }} />
+        <text x={size/2} y={size/2} textAnchor="middle" dominantBaseline="middle"
+          fill={T.textPrimary} fontSize={size * 0.22} fontWeight={700}
+          style={{ transform: "rotate(90deg)", transformOrigin: `${size/2}px ${size/2}px`, fontFamily: "monospace" }}>
+          {score}
+        </text>
+      </svg>
+      {label && <span style={{ fontSize: 10, color: T.textMuted, textTransform: "uppercase", letterSpacing: "0.08em" }}>{label}</span>}
+    </div>
+  );
+}
+
+function ProgressBar({ value, color = T.accent, height = 4 }) {
+  return (
+    <div style={{ background: T.border, borderRadius: 99, height, overflow: "hidden" }}>
+      <div style={{ width: `${value}%`, height: "100%", background: color, borderRadius: 99, transition: "width 0.8s ease" }} />
+    </div>
+  );
+}
+
+function Badge({ children, color = T.accent }) {
+  return (
+    <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 99, background: color + "22", color, letterSpacing: "0.05em" }}>
+      {children}
+    </span>
+  );
+}
+
+function Pill({ children, active, onClick, color = T.accent }) {
+  return (
+    <button onClick={onClick} style={{
+      padding: "5px 14px", borderRadius: 99, fontSize: 12, fontWeight: 500,
+      border: `1px solid ${active ? color : T.border}`,
+      background: active ? color + "22" : "transparent",
+      color: active ? color : T.textSecondary,
+      cursor: "pointer", transition: "all 0.15s"
+    }}>{children}</button>
+  );
+}
+
+function CoachAlert({ message, onDismiss }) {
+  return (
+    <div style={{
+      background: `linear-gradient(135deg, ${T.amber}18, ${T.amberDim})`,
+      border: `1px solid ${T.amber}44`, borderRadius: 10, padding: "12px 16px",
+      display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 12
+    }}>
+      <span style={{ fontSize: 16, flexShrink: 0 }}>🔥</span>
+      <p style={{ margin: 0, fontSize: 13, color: T.amber, lineHeight: 1.5, flex: 1 }}>{message}</p>
+      <button onClick={onDismiss} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 16, padding: 0 }}>×</button>
+    </div>
+  );
+}
+
+function TaskCard({ task, onComplete, onSnooze }) {
+  const priorityColor = { high: T.red, medium: T.amber, low: T.green }[task.priority];
+  const isOverdue = task.status === "overdue";
+  return (
+    <div style={{
+      background: T.surface, border: `1px solid ${isOverdue ? T.red + "44" : T.border}`,
+      borderRadius: 10, padding: "12px 14px", display: "flex", alignItems: "center", gap: 12,
+      transition: "all 0.15s", marginBottom: 8
+    }}>
+      <button onClick={() => onComplete(task.id)} style={{
+        width: 20, height: 20, borderRadius: "50%", border: `2px solid ${priorityColor}`,
+        background: "transparent", cursor: "pointer", flexShrink: 0, display: "flex",
+        alignItems: "center", justifyContent: "center"
+      }}>
+        {task.status === "done" && <span style={{ color: priorityColor, fontSize: 12 }}>✓</span>}
+      </button>
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 13, fontWeight: 500, color: task.status === "done" ? T.textMuted : T.textPrimary,
+          textDecoration: task.status === "done" ? "line-through" : "none" }}>{task.title}</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>
+          {task.goal} · <span style={{ color: isOverdue ? T.red : T.textMuted }}>{task.due}</span>
+          {task.snoozed > 0 && <span style={{ color: T.amber, marginLeft: 6 }}>↻ Snoozed {task.snoozed}×</span>}
+        </div>
+      </div>
+      <button onClick={() => onSnooze(task.id)} title="Snooze to tomorrow" style={{
+        background: "none", border: "none", color: T.textMuted, cursor: "pointer", fontSize: 14, padding: "2px 4px"
+      }}>↻</button>
+    </div>
+  );
+}
+
+function HabitDot({ done }) {
+  return (
+    <div style={{
+      width: 22, height: 22, borderRadius: 5, fontSize: 11, fontWeight: 700,
+      background: done ? T.green + "33" : T.border,
+      border: `1px solid ${done ? T.green + "66" : T.border}`,
+      color: done ? T.green : T.textMuted,
+      display: "flex", alignItems: "center", justifyContent: "center"
+    }}>{done ? "✓" : ""}</div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VIEWS
+// ─────────────────────────────────────────────────────────────────────────────
+
+function Dashboard({ state, setState }) {
+  const [coachAlerts, setCoachAlerts] = useState([
+    COACH_PROMPTS.stalled(state.goals[2]),
+    COACH_PROMPTS.snoozed(state.tasks[2]),
+  ]);
+  const todayTasks = state.tasks.filter(t => t.due === "Today" || t.due === "Overdue");
+  const completionRate = Math.round((state.completedToday / state.totalToday) * 100);
+
+  const completeTask = (id) => {
+    setState(s => ({ ...s, tasks: s.tasks.map(t => t.id === id ? { ...t, status: t.status === "done" ? "pending" : "done" } : t), completedToday: s.completedToday + 1 }));
+  };
+  const snoozeTask = (id) => {
+    setState(s => ({ ...s, tasks: s.tasks.map(t => t.id === id ? { ...t, snoozed: t.snoozed + 1, due: "Tomorrow" } : t) }));
+  };
+
+  return (
+    <div>
+      {/* Mission Header */}
+      <div style={{ background: `linear-gradient(135deg, ${T.accent}22, ${T.purple}11)`, border: `1px solid ${T.accent}33`, borderRadius: 12, padding: "16px 20px", marginBottom: 20 }}>
+        <div style={{ fontSize: 11, color: T.accent, fontWeight: 600, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 6 }}>TODAY'S MISSION · {dayName.toUpperCase()}</div>
+        <div style={{ fontSize: 20, fontWeight: 700, color: T.textPrimary }}>Execute 3 priorities. Protect your SQL streak. Don't snooze.</div>
+        <div style={{ marginTop: 8, display: "flex", gap: 12 }}>
+          <span style={{ fontSize: 12, color: T.textSecondary }}>{state.completedToday}/{state.totalToday} tasks done</span>
+          <span style={{ fontSize: 12, color: completionRate >= 70 ? T.green : T.amber }}>{completionRate}% complete</span>
+        </div>
+      </div>
+
+      {/* Coach Alerts */}
+      {coachAlerts.map((msg, i) => (
+        <CoachAlert key={i} message={msg} onDismiss={() => setCoachAlerts(a => a.filter((_, j) => j !== i))} />
+      ))}
+
+      {/* Score Row */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10, marginBottom: 20 }}>
+        {[
+          { label: "Life Score", score: state.scores.life, color: T.accent },
+          { label: "Execution", score: state.scores.execution, color: T.green },
+          { label: "Accountability", score: state.scores.accountability, color: T.purple },
+          { label: "Focus", score: state.scores.focus, color: T.cyan },
+        ].map(s => (
+          <div key={s.label} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: "14px 10px", display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <ScoreRing score={s.score} size={54} color={s.color} />
+            <span style={{ fontSize: 10, color: T.textMuted, marginTop: 6, textAlign: "center" }}>{s.label}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Top 3 Priorities */}
+      <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px", marginBottom: 16 }}>
+        <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}>Top 3 Right Now</div>
+        {state.tasks.filter(t => t.priority === "high").slice(0, 3).map((task, i) => (
+          <div key={task.id} style={{ display: "flex", alignItems: "center", gap: 12, paddingBottom: i < 2 ? 10 : 0, marginBottom: i < 2 ? 10 : 0, borderBottom: i < 2 ? `1px solid ${T.border}` : "none" }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: T.textMuted, width: 18 }}>0{i+1}</span>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 13, fontWeight: 500, color: T.textPrimary }}>{task.title}</div>
+              <div style={{ fontSize: 11, color: task.status === "overdue" ? T.red : T.textMuted }}>{task.goal} · {task.due}</div>
+            </div>
+            <button onClick={() => completeTask(task.id)} style={{
+              padding: "4px 12px", borderRadius: 99, fontSize: 11, fontWeight: 600,
+              background: T.accent + "22", border: `1px solid ${T.accent}44`, color: T.accent, cursor: "pointer"
+            }}>Done</button>
+          </div>
+        ))}
+      </div>
+
+      {/* Tasks + Habits Side by Side */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+        {/* Today's Tasks */}
+        <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px" }}>
+          <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}>Due Today</div>
+          {todayTasks.map(t => <TaskCard key={t.id} task={t} onComplete={completeTask} onSnooze={snoozeTask} />)}
+        </div>
+
+        {/* Habit Progress */}
+        <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px" }}>
+          <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}>Habits · Today</div>
+          {state.habits.map(h => (
+            <div key={h.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+              <button onClick={() => setState(s => ({ ...s, habits: s.habits.map(hh => hh.id === h.id ? { ...hh, completedToday: !hh.completedToday } : hh) }))} style={{ background: "none", border: "none", cursor: "pointer", padding: 0 }}>
+                <HabitDot done={h.completedToday} />
+              </button>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 12, fontWeight: 500, color: T.textPrimary }}>{h.name}</div>
+                <div style={{ fontSize: 10, color: T.textMuted, marginTop: 1 }}>🔥 {h.streak} day streak</div>
+              </div>
+              <span style={{ fontSize: 11, color: h.rate >= 70 ? T.green : T.amber, fontWeight: 600 }}>{h.rate}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Goal Progress */}
+      <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px" }}>
+        <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 12 }}>Goal Progress</div>
+        {state.goals.map(g => (
+          <div key={g.id} style={{ marginBottom: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 13, fontWeight: 500, color: g.status === "stalled" ? T.textMuted : T.textPrimary }}>{g.title}</span>
+                {g.status === "stalled" && <Badge color={T.red}>STALLED</Badge>}
+                {g.streak > 0 && <Badge color={T.amber}>🔥 {g.streak}d</Badge>}
+              </div>
+              <span style={{ fontSize: 12, fontWeight: 600, color: T.accent }}>{g.progress}%</span>
+            </div>
+            <ProgressBar value={g.progress} color={g.status === "stalled" ? T.red : T.accent} />
+            {g.missedDays > 0 && <div style={{ fontSize: 10, color: T.red, marginTop: 4 }}>⚠ {g.missedDays} days missed · Last active {g.lastActive}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GoalsView({ state, setState }) {
+  const [selected, setSelected] = useState(null);
+  const [areaFilter, setAreaFilter] = useState("All");
+
+  const areas = ["All", ...LIFE_AREAS];
+  const filtered = areaFilter === "All" ? state.goals : state.goals.filter(g => g.area === areaFilter);
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
+        {areas.map(a => <Pill key={a} active={areaFilter === a} onClick={() => setAreaFilter(a)}>{a}</Pill>)}
+      </div>
+
+      {filtered.map(g => (
+        <div key={g.id} onClick={() => setSelected(selected === g.id ? null : g.id)} style={{
+          background: T.surface, border: `1px solid ${selected === g.id ? T.accent + "66" : T.border}`,
+          borderRadius: 12, padding: "16px 18px", marginBottom: 12, cursor: "pointer", transition: "all 0.2s"
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 15, fontWeight: 600, color: T.textPrimary }}>{g.title}</span>
+                {g.status === "stalled" && <Badge color={T.red}>STALLED {g.missedDays}d</Badge>}
+              </div>
+              <div style={{ fontSize: 12, color: T.textMuted, marginTop: 2 }}>{g.area}</div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div style={{ fontSize: 20, fontWeight: 700, color: T.accent }}>{g.progress}%</div>
+              {g.streak > 0 && <div style={{ fontSize: 11, color: T.amber }}>🔥 {g.streak} day streak</div>}
+            </div>
+          </div>
+          <ProgressBar value={g.progress} color={g.status === "stalled" ? T.red : T.accent} height={6} />
+
+          {selected === g.id && (
+            <div style={{ marginTop: 16, borderTop: `1px solid ${T.border}`, paddingTop: 14 }}>
+              <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 10 }}>Tasks</div>
+              {g.tasks.map((t, i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0" }}>
+                  <div style={{
+                    width: 16, height: 16, borderRadius: "50%", flexShrink: 0,
+                    background: g.completedTasks.includes(i) ? T.green + "33" : "transparent",
+                    border: `2px solid ${g.completedTasks.includes(i) ? T.green : T.border}`,
+                    display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9, color: T.green
+                  }}>{g.completedTasks.includes(i) ? "✓" : ""}</div>
+                  <span style={{ fontSize: 13, color: g.completedTasks.includes(i) ? T.textMuted : T.textPrimary,
+                    textDecoration: g.completedTasks.includes(i) ? "line-through" : "none" }}>{t}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function HabitsView({ state, setState }) {
+  return (
+    <div>
+      {state.habits.map(h => (
+        <div key={h.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 18px", marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 12 }}>
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 600, color: T.textPrimary, marginBottom: 2 }}>{h.name}</div>
+              <Badge color={T.purple}>{h.area}</Badge>
+            </div>
+            <button onClick={() => setState(s => ({ ...s, habits: s.habits.map(hh => hh.id === h.id ? { ...hh, completedToday: !hh.completedToday, streak: !hh.completedToday ? hh.streak + 1 : hh.streak - 1 } : hh) }))} style={{
+              padding: "6px 16px", borderRadius: 99, fontSize: 12, fontWeight: 600, cursor: "pointer",
+              background: h.completedToday ? T.green + "22" : T.accent + "22",
+              border: `1px solid ${h.completedToday ? T.green + "44" : T.accent + "44"}`,
+              color: h.completedToday ? T.green : T.accent
+            }}>{h.completedToday ? "✓ Done" : "Mark Done"}</button>
+          </div>
+
+          {/* Stats Row */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 14 }}>
+            {[
+              { label: "Current Streak", val: `🔥 ${h.streak}d`, color: T.amber },
+              { label: "Best Streak", val: `${h.longest}d`, color: T.cyan },
+              { label: "Success Rate", val: `${h.rate}%`, color: h.rate >= 70 ? T.green : T.red },
+            ].map(s => (
+              <div key={s.label} style={{ background: T.surfaceHover, borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: s.color }}>{s.val}</div>
+                <div style={{ fontSize: 10, color: T.textMuted, marginTop: 2 }}>{s.label}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Week Grid */}
+          <div>
+            <div style={{ fontSize: 10, color: T.textMuted, marginBottom: 6 }}>This week</div>
+            <div style={{ display: "flex", gap: 4 }}>
+              {h.weekData.map((d, i) => (
+                <div key={i} style={{ flex: 1, textAlign: "center" }}>
+                  <div style={{ fontSize: 9, color: T.textMuted, marginBottom: 4 }}>{DAYS[i][0]}</div>
+                  <HabitDot done={d === 1} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NotesView({ state, setState }) {
+  const [filter, setFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  const [newNote, setNewNote] = useState("");
+
+  const types = ["All", "quick", "knowledge", "journal"];
+  const filtered = state.notes
+    .filter(n => filter === "All" || n.type === filter)
+    .filter(n => !search || n.title.toLowerCase().includes(search.toLowerCase()) || n.content.toLowerCase().includes(search.toLowerCase()));
+
+  const addNote = () => {
+    if (!newNote.trim()) return;
+    setState(s => ({ ...s, notes: [{ id: Date.now(), title: newNote, content: "", area: "Personal Growth", type: "quick", created: "now", tags: [] }, ...s.notes] }));
+    setNewNote("");
+  };
+
+  return (
+    <div>
+      {/* Quick Capture */}
+      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        <input value={newNote} onChange={e => setNewNote(e.target.value)} onKeyDown={e => e.key === "Enter" && addNote()}
+          placeholder="Quick capture — what's on your mind?" style={{
+          flex: 1, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px 14px",
+          fontSize: 13, color: T.textPrimary, outline: "none"
+        }} />
+        <button onClick={addNote} style={{ padding: "10px 18px", borderRadius: 8, background: T.accent, border: "none", color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Capture</button>
+      </div>
+
+      <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search notes with natural language..."
+        style={{ width: "100%", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "8px 14px", fontSize: 12, color: T.textPrimary, outline: "none", marginBottom: 12, boxSizing: "border-box" }} />
+
+      <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
+        {types.map(t => <Pill key={t} active={filter === t} onClick={() => setFilter(t)}>{t}</Pill>)}
+      </div>
+
+      {filtered.map(n => (
+        <div key={n.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px", marginBottom: 10 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{n.title}</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <Badge color={T.purple}>{n.type}</Badge>
+              <span style={{ fontSize: 10, color: T.textMuted }}>{n.created}</span>
+            </div>
+          </div>
+          <p style={{ margin: 0, fontSize: 12, color: T.textSecondary, lineHeight: 1.6 }}>{n.content.slice(0, 120)}{n.content.length > 120 ? "…" : ""}</p>
+          {n.tags.length > 0 && (
+            <div style={{ display: "flex", gap: 4, marginTop: 8 }}>
+              {n.tags.map(tag => <span key={tag} style={{ fontSize: 10, color: T.textMuted, background: T.border, padding: "2px 8px", borderRadius: 99 }}>#{tag}</span>)}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ShoppingView({ state, setState }) {
+  const [newItem, setNewItem] = useState("");
+
+  const toggleDone = (id) => setState(s => ({ ...s, shopping: s.shopping.map(i => i.id === id ? { ...i, done: !i.done } : i) }));
+  const addItem = () => {
+    if (!newItem.trim()) return;
+    setState(s => ({ ...s, shopping: [...s.shopping, { id: Date.now(), name: newItem, qty: 1, category: "Other", recurring: false, done: false }] }));
+    setNewItem("");
+  };
+
+  const pending = state.shopping.filter(i => !i.done);
+  const done = state.shopping.filter(i => i.done);
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        <input value={newItem} onChange={e => setNewItem(e.target.value)} onKeyDown={e => e.key === "Enter" && addItem()}
+          placeholder="Add item..." style={{ flex: 1, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px 14px", fontSize: 13, color: T.textPrimary, outline: "none" }} />
+        <button onClick={addItem} style={{ padding: "10px 18px", borderRadius: 8, background: T.accent, border: "none", color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Add</button>
+      </div>
+
+      <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 10 }}>Pending ({pending.length})</div>
+      {pending.map(item => (
+        <div key={item.id} onClick={() => toggleDone(item.id)} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: "11px 14px", marginBottom: 8, display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
+          <div style={{ width: 18, height: 18, borderRadius: 4, border: `2px solid ${T.border}`, flexShrink: 0 }} />
+          <div style={{ flex: 1 }}>
+            <span style={{ fontSize: 13, fontWeight: 500, color: T.textPrimary }}>{item.name}</span>
+            <span style={{ fontSize: 12, color: T.textMuted, marginLeft: 8 }}>×{item.qty}</span>
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <Badge color={T.cyan}>{item.category}</Badge>
+            {item.recurring && <Badge color={T.purple}>🔄 Recurring</Badge>}
+          </div>
+        </div>
+      ))}
+
+      {done.length > 0 && (
+        <>
+          <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", margin: "16px 0 10px" }}>Done ({done.length})</div>
+          {done.map(item => (
+            <div key={item.id} onClick={() => toggleDone(item.id)} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: "11px 14px", marginBottom: 8, display: "flex", alignItems: "center", gap: 12, cursor: "pointer", opacity: 0.5 }}>
+              <div style={{ width: 18, height: 18, borderRadius: 4, background: T.green + "33", border: `2px solid ${T.green}`, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, color: T.green }}>✓</div>
+              <span style={{ fontSize: 13, color: T.textMuted, textDecoration: "line-through" }}>{item.name}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AI COACH VIEW — Calls Anthropic API
+// ─────────────────────────────────────────────────────────────────────────────
+function AICoachView({ state }) {
+  const [messages, setMessages] = useState([
+    { role: "assistant", content: `I've reviewed your data. Here's what I see:\n\n• "Launch Side Business" has been inactive for 12 days. This is a pattern.\n• You've snoozed "Validate business idea" 4 times. That's avoidance.\n• Your SQL streak is strong at 12 days. Protect it tonight.\n\nYour execution score is 54 — mediocre. You're planning more than executing. What's holding you back on the business goal?` }
+  ]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const bottomRef = useRef();
+
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+
+  const systemPrompt = `You are the Life OS AI Coach — a strict, direct, caring accountability partner. You have access to the user's data:
+
+GOALS: ${JSON.stringify(state.goals.map(g => ({ title: g.title, area: g.area, progress: g.progress, streak: g.streak, missedDays: g.missedDays, status: g.status })))}
+
+HABITS: ${JSON.stringify(state.habits.map(h => ({ name: h.name, streak: h.streak, rate: h.rate, completedToday: h.completedToday })))}
+
+TASKS: ${JSON.stringify(state.tasks.map(t => ({ title: t.title, due: t.due, snoozed: t.snoozed, status: t.status })))}
+
+SCORES: Life ${state.scores.life}, Execution ${state.scores.execution}, Accountability ${state.scores.accountability}, Focus ${state.scores.focus}
+
+Your job:
+- Be direct and tough but never cruel
+- Call out procrastination and avoidance patterns
+- Break large goals into tiny next actions when user is stuck
+- Celebrate genuine progress
+- Always guide toward ONE specific next action
+- Keep responses concise (under 150 words unless user needs detailed help)
+- Use data to support your observations
+- Never accept excuses without challenging them`;
+
+  const send = async () => {
+    if (!input.trim() || loading) return;
+    const userMsg = input.trim();
+    setInput("");
+    const updated = [...messages, { role: "user", content: userMsg }];
+    setMessages(updated);
+    setLoading(true);
+
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 1000,
+          system: systemPrompt,
+          messages: updated.map(m => ({ role: m.role, content: m.content }))
+        })
+      });
+      const data = await res.json();
+      const reply = data.content?.find(c => c.type === "text")?.text || "I couldn't process that. Try again.";
+      setMessages(m => [...m, { role: "assistant", content: reply }]);
+    } catch (e) {
+      setMessages(m => [...m, { role: "assistant", content: "Connection error. Check your network and try again." }]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 180px)" }}>
+      <div style={{ background: `linear-gradient(135deg, ${T.amber}18, ${T.red}11)`, border: `1px solid ${T.amber}33`, borderRadius: 10, padding: "10px 14px", marginBottom: 12 }}>
+        <div style={{ fontSize: 12, color: T.amber, fontWeight: 600 }}>⚡ AI ACCOUNTABILITY COACH</div>
+        <div style={{ fontSize: 11, color: T.textMuted, marginTop: 2 }}>Your data-driven chief of staff. No excuses tolerated.</div>
+      </div>
+
+      <div style={{ flex: 1, overflowY: "auto", paddingRight: 4 }}>
+        {messages.map((m, i) => (
+          <div key={i} style={{ marginBottom: 16, display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start" }}>
+            <div style={{
+              maxWidth: "82%", padding: "10px 14px", borderRadius: 12,
+              background: m.role === "user" ? T.accent : T.surface,
+              border: `1px solid ${m.role === "user" ? T.accent : T.border}`,
+              fontSize: 13, color: T.textPrimary, lineHeight: 1.6,
+              whiteSpace: "pre-wrap"
+            }}>{m.content}</div>
+          </div>
+        ))}
+        {loading && (
+          <div style={{ display: "flex", gap: 4, padding: "10px 14px" }}>
+            {[0, 1, 2].map(i => <div key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: T.amber, animation: `pulse 1.2s ${i * 0.2}s infinite` }} />)}
+          </div>
+        )}
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Quick prompts */}
+      <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
+        {["What should I do right now?", "Why am I procrastinating?", "Review my week"].map(p => (
+          <button key={p} onClick={() => setInput(p)} style={{
+            fontSize: 11, padding: "4px 12px", borderRadius: 99, background: T.surface,
+            border: `1px solid ${T.border}`, color: T.textSecondary, cursor: "pointer"
+          }}>{p}</button>
+        ))}
+      </div>
+
+      <div style={{ display: "flex", gap: 8 }}>
+        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && !e.shiftKey && send()}
+          placeholder="Ask your coach anything..." style={{
+          flex: 1, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8,
+          padding: "10px 14px", fontSize: 13, color: T.textPrimary, outline: "none"
+        }} />
+        <button onClick={send} disabled={loading} style={{
+          padding: "10px 18px", borderRadius: 8, background: loading ? T.textMuted : T.amber,
+          border: "none", color: T.bg, fontSize: 13, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer"
+        }}>→</button>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AI GOAL GENERATOR VIEW — Calls Anthropic API
+// ─────────────────────────────────────────────────────────────────────────────
+function GoalGeneratorView({ state, setState }) {
+  const [input, setInput] = useState("");
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [area, setArea] = useState("Work");
+
+  const generate = async () => {
+    if (!input.trim() || loading) return;
+    setLoading(true);
+    setResult(null);
+
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 1000,
+          system: `You are a goal decomposition expert. The user gives you a high-level intention. 
+You respond ONLY with valid JSON (no markdown, no backticks) in this exact structure:
+{
+  "goal": "string",
+  "why": "string (1 sentence motivation)",
+  "milestones": ["string", "string", "string", "string"],
+  "tasks": ["string", "string", "string", "string", "string", "string"],
+  "habits": ["string", "string", "string"],
+  "firstAction": "string (what to do in the next 30 minutes)",
+  "timeEstimate": "string (e.g. '3 months')"
+}
+Make tasks concrete, actionable, and ordered. Make the first action something the user can do immediately.`,
+          messages: [{ role: "user", content: `My goal: "${input}"\nLife area: ${area}\nBreak this down into a complete execution plan.` }]
+        })
+      });
+      const data = await res.json();
+      const text = data.content?.find(c => c.type === "text")?.text || "{}";
+      const parsed = JSON.parse(text.replace(/```json|```/g, "").trim());
+      setResult(parsed);
+    } catch (e) {
+      setResult({ error: "Failed to generate. Please try again." });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const addGoal = () => {
+    if (!result) return;
+    const newGoal = {
+      id: Date.now(),
+      title: result.goal,
+      area,
+      progress: 0,
+      streak: 0,
+      status: "active",
+      missedDays: 0,
+      lastActive: "today",
+      tasks: result.tasks || [],
+      completedTasks: []
+    };
+    setState(s => ({ ...s, goals: [...s.goals, newGoal] }));
+    setResult(null);
+    setInput("");
+  };
+
+  return (
+    <div>
+      <div style={{ background: `linear-gradient(135deg, ${T.accent}22, ${T.purple}11)`, border: `1px solid ${T.accent}33`, borderRadius: 12, padding: "16px 18px", marginBottom: 20 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: T.textPrimary, marginBottom: 4 }}>⚡ AI Goal Engine</div>
+        <div style={{ fontSize: 12, color: T.textSecondary }}>Type any intention. The AI creates your complete execution plan.</div>
+      </div>
+
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 8 }}>Life Area</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {LIFE_AREAS.map(a => <Pill key={a} active={area === a} onClick={() => setArea(a)}>{a}</Pill>)}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && generate()}
+          placeholder='e.g. "Become fit", "Learn SQL", "Launch a podcast"'
+          style={{ flex: 1, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 8, padding: "12px 14px", fontSize: 13, color: T.textPrimary, outline: "none" }} />
+        <button onClick={generate} disabled={loading} style={{
+          padding: "12px 20px", borderRadius: 8, background: loading ? T.textMuted : T.accent,
+          border: "none", color: "#fff", fontSize: 13, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer", minWidth: 100
+        }}>{loading ? "Thinking…" : "Generate"}</button>
+      </div>
+
+      {result && !result.error && (
+        <div style={{ animation: "fadeIn 0.3s ease" }}>
+          <div style={{ background: T.surface, border: `1px solid ${T.accent}44`, borderRadius: 12, padding: "18px 20px", marginBottom: 12 }}>
+            <div style={{ fontSize: 18, fontWeight: 700, color: T.textPrimary, marginBottom: 4 }}>{result.goal}</div>
+            <div style={{ fontSize: 13, color: T.textSecondary, marginBottom: 12 }}>{result.why}</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Badge color={T.accent}>{area}</Badge>
+              <Badge color={T.cyan}>{result.timeEstimate}</Badge>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px" }}>
+              <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Milestones</div>
+              {(result.milestones || []).map((m, i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                  <span style={{ fontSize: 10, fontWeight: 700, color: T.accent, width: 16 }}>0{i+1}</span>
+                  <span style={{ fontSize: 12, color: T.textPrimary }}>{m}</span>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px" }}>
+              <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Daily Habits</div>
+              {(result.habits || []).map((h, i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                  <span style={{ fontSize: 12 }}>🔥</span>
+                  <span style={{ fontSize: 12, color: T.textPrimary }}>{h}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px", marginBottom: 12 }}>
+            <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>Tasks</div>
+            {(result.tasks || []).map((t, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0" }}>
+                <div style={{ width: 16, height: 16, borderRadius: "50%", border: `2px solid ${T.border}`, flexShrink: 0 }} />
+                <span style={{ fontSize: 13, color: T.textPrimary }}>{t}</span>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ background: `linear-gradient(135deg, ${T.green}22, ${T.green}11)`, border: `1px solid ${T.green}44`, borderRadius: 12, padding: "14px 16px", marginBottom: 16 }}>
+            <div style={{ fontSize: 11, color: T.green, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>⚡ First Action (Next 30 Minutes)</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: T.textPrimary }}>{result.firstAction}</div>
+          </div>
+
+          <button onClick={addGoal} style={{
+            width: "100%", padding: "14px", borderRadius: 10, background: T.accent, border: "none",
+            color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer"
+          }}>Add to My Goals →</button>
+        </div>
+      )}
+
+      {result?.error && <div style={{ color: T.red, fontSize: 13 }}>{result.error}</div>}
+    </div>
+  );
+}
+
+function WeeklyReviewView({ state }) {
+  const [review, setReview] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const generate = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 1000,
+          system: `You are a weekly review AI. Analyze the user's data and return ONLY valid JSON (no markdown):
+{
+  "overallGrade": "B+",
+  "wins": ["string"],
+  "failures": ["string"],
+  "patterns": ["string"],
+  "nextWeekFocus": ["string"],
+  "coachNote": "string (1 paragraph, direct and honest)"
+}`,
+          messages: [{
+            role: "user",
+            content: `Analyze my week:
+Goals: ${JSON.stringify(state.goals)}
+Habits: ${JSON.stringify(state.habits)}
+Tasks completed: ${state.completedToday} of ${state.totalToday}
+Scores: ${JSON.stringify(state.scores)}
+Tasks with snoozes: ${state.tasks.filter(t => t.snoozed > 0).map(t => `${t.title} (snoozed ${t.snoozed}x)`).join(', ')}
+Give me an honest weekly review.`
+          }]
+        })
+      });
+      const data = await res.json();
+      const text = data.content?.find(c => c.type === "text")?.text || "{}";
+      setReview(JSON.parse(text.replace(/```json|```/g, "").trim()));
+    } catch(e) {
+      setReview({ error: true });
+    } finally { setLoading(false); }
+  };
+
+  const gradeColor = { "A": T.green, "B": T.cyan, "C": T.amber, "D": T.red, "F": T.red };
+  const gc = review?.overallGrade ? gradeColor[review.overallGrade[0]] || T.accent : T.accent;
+
+  return (
+    <div>
+      <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "20px", marginBottom: 16, textAlign: "center" }}>
+        <div style={{ fontSize: 13, color: T.textMuted, marginBottom: 4 }}>Weekly Performance Summary</div>
+        {review?.overallGrade ? (
+          <div style={{ fontSize: 56, fontWeight: 900, color: gc, fontFamily: "monospace" }}>{review.overallGrade}</div>
+        ) : (
+          <div style={{ fontSize: 40, fontWeight: 700, color: T.accent, fontFamily: "monospace" }}>?</div>
+        )}
+        {!review && (
+          <button onClick={generate} disabled={loading} style={{
+            marginTop: 12, padding: "10px 28px", borderRadius: 99, background: T.accent,
+            border: "none", color: "#fff", fontSize: 13, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer"
+          }}>{loading ? "Analyzing…" : "Generate My Weekly Review"}</button>
+        )}
+      </div>
+
+      {/* Static scores */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 12, marginBottom: 16 }}>
+        {Object.entries(state.scores).map(([k, v]) => (
+          <div key={k} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, padding: "14px 16px" }}>
+            <div style={{ fontSize: 24, fontWeight: 700, color: v >= 70 ? T.green : v >= 50 ? T.amber : T.red, fontFamily: "monospace" }}>{v}</div>
+            <div style={{ fontSize: 11, color: T.textMuted, textTransform: "capitalize", marginTop: 2 }}>{k} Score</div>
+            <ProgressBar value={v} color={v >= 70 ? T.green : v >= 50 ? T.amber : T.red} />
+          </div>
+        ))}
+      </div>
+
+      {review && !review.error && (
+        <>
+          {review.coachNote && (
+            <div style={{ background: T.amberDim, border: `1px solid ${T.amber}44`, borderRadius: 12, padding: "14px 16px", marginBottom: 12 }}>
+              <div style={{ fontSize: 11, color: T.amber, fontWeight: 600, marginBottom: 6 }}>COACH'S NOTE</div>
+              <p style={{ margin: 0, fontSize: 13, color: T.textPrimary, lineHeight: 1.6 }}>{review.coachNote}</p>
+            </div>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+            {[
+              { label: "✅ Wins", items: review.wins, color: T.green },
+              { label: "❌ Failures", items: review.failures, color: T.red },
+            ].map(s => (
+              <div key={s.label} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px" }}>
+                <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, marginBottom: 10 }}>{s.label}</div>
+                {(s.items || []).map((item, i) => <div key={i} style={{ fontSize: 12, color: s.color, marginBottom: 6, lineHeight: 1.4 }}>• {item}</div>)}
+              </div>
+            ))}
+          </div>
+          {review.nextWeekFocus && (
+            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px" }}>
+              <div style={{ fontSize: 11, color: T.textMuted, fontWeight: 600, marginBottom: 10 }}>NEXT WEEK'S FOCUS</div>
+              {review.nextWeekFocus.map((f, i) => (
+                <div key={i} style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                  <span style={{ color: T.accent, fontWeight: 700, fontSize: 12 }}>→</span>
+                  <span style={{ fontSize: 13, color: T.textPrimary }}>{f}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NAV ITEMS
+// ─────────────────────────────────────────────────────────────────────────────
+const NAV = [
+  { id: "dashboard", label: "Dashboard", icon: "◉" },
+  { id: "goals", label: "Goals", icon: "◎" },
+  { id: "habits", label: "Habits", icon: "🔥" },
+  { id: "coach", label: "AI Coach", icon: "⚡" },
+  { id: "generate", label: "Goal AI", icon: "✦" },
+  { id: "notes", label: "Notes", icon: "◻" },
+  { id: "shopping", label: "Shopping", icon: "◈" },
+  { id: "review", label: "Review", icon: "◷" },
+];
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ROOT APP
+// ─────────────────────────────────────────────────────────────────────────────
+// Bottom nav items for mobile (most important 5)
+const MOBILE_NAV = [
+  { id: "dashboard", label: "Home", icon: "◉" },
+  { id: "goals", label: "Goals", icon: "◎" },
+  { id: "coach", label: "Coach", icon: "⚡" },
+  { id: "habits", label: "Habits", icon: "🔥" },
+  { id: "notes", label: "More", icon: "⋯" },
+];
+
+// More menu for secondary screens on mobile
+const MORE_NAV = [
+  { id: "generate", label: "Goal AI", icon: "✦" },
+  { id: "shopping", label: "Shopping", icon: "◈" },
+  { id: "review", label: "Review", icon: "◷" },
+];
+
+export default function LifeOS() {
+  const [view, setView] = useState("dashboard");
+  const [state, setState] = useState(INITIAL_STATE);
+  const [showMore, setShowMore] = useState(false);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+  useEffect(() => {
+    const handle = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener("resize", handle);
+    return () => window.removeEventListener("resize", handle);
+  }, []);
+
+  const views = {
+    dashboard: <Dashboard state={state} setState={setState} />,
+    goals: <GoalsView state={state} setState={setState} />,
+    habits: <HabitsView state={state} setState={setState} />,
+    coach: <AICoachView state={state} />,
+    generate: <GoalGeneratorView state={state} setState={setState} />,
+    notes: <NotesView state={state} setState={setState} />,
+    shopping: <ShoppingView state={state} setState={setState} />,
+    review: <WeeklyReviewView state={state} />,
+  };
+
+  const currentNav = NAV.find(n => n.id === view);
+
+  const navigateTo = (id) => {
+    if (id === "notes" && isMobile) { setShowMore(v => !v); return; }
+    setView(id);
+    setShowMore(false);
+  };
+
+  return (
+    <div style={{ minHeight: "100dvh", background: T.bg, color: T.textPrimary, fontFamily: "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" }}>
+      <style>{`
+        * { box-sizing: border-box; }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: ${T.border}; border-radius: 99px; }
+        @keyframes pulse { 0%,100% { opacity: 0.3; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        input::placeholder { color: ${T.textMuted}; }
+        button { -webkit-tap-highlight-color: transparent; }
+        button:active { transform: scale(0.97); }
+      `}</style>
+
+      {isMobile ? (
+        /* ── MOBILE LAYOUT ── */
+        <div style={{ display: "flex", flexDirection: "column", height: "100dvh" }}>
+          {/* Mobile Top Bar */}
+          <div style={{ padding: "12px 16px 10px", borderBottom: `1px solid ${T.border}`, background: T.surface, display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
+            <div>
+              <div style={{ fontSize: 8, color: T.accent, fontWeight: 700, letterSpacing: "0.15em", textTransform: "uppercase" }}>LIFEOS</div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: T.textPrimary, lineHeight: 1.2 }}>{currentNav?.label}</div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: 10, color: T.green, fontWeight: 600 }}>🔥 {Math.max(...state.habits.map(h => h.streak))}d</div>
+                <div style={{ fontSize: 10, color: T.textMuted }}>{state.completedToday}/{state.totalToday} done</div>
+              </div>
+              <div style={{ width: 34, height: 34, borderRadius: "50%", background: T.accent + "22", border: `2px solid ${T.accent}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>👤</div>
+            </div>
+          </div>
+
+          {/* Mobile Content */}
+          <div style={{ flex: 1, overflowY: "auto", padding: "14px 14px", paddingBottom: 80 }}>
+            {views[view]}
+          </div>
+
+          {/* More Drawer */}
+          {showMore && (
+            <div onClick={() => setShowMore(false)} style={{ position: "fixed", inset: 0, background: "#00000066", zIndex: 40 }}>
+              <div onClick={e => e.stopPropagation()} style={{
+                position: "absolute", bottom: 64, left: 12, right: 12,
+                background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16,
+                padding: "12px 8px", animation: "slideUp 0.2s ease"
+              }}>
+                {MORE_NAV.map(n => (
+                  <button key={n.id} onClick={() => { setView(n.id); setShowMore(false); }} style={{
+                    width: "100%", display: "flex", alignItems: "center", gap: 14, padding: "12px 14px",
+                    background: view === n.id ? T.accent + "22" : "transparent", border: "none", borderRadius: 10,
+                    color: view === n.id ? T.accent : T.textPrimary, fontSize: 14, fontWeight: 500, cursor: "pointer", textAlign: "left"
+                  }}>
+                    <span style={{ fontSize: 18 }}>{n.icon}</span>{n.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Nav Bar */}
+          <div style={{
+            position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 50,
+            background: T.surface, borderTop: `1px solid ${T.border}`,
+            display: "flex", padding: "6px 4px", paddingBottom: "calc(6px + env(safe-area-inset-bottom))"
+          }}>
+            {MOBILE_NAV.map(n => {
+              const isMore = n.id === "notes";
+              const active = isMore ? showMore : view === n.id;
+              return (
+                <button key={n.id} onClick={() => navigateTo(n.id)} style={{
+                  flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
+                  padding: "6px 4px", background: "none", border: "none", cursor: "pointer",
+                  color: active ? T.accent : T.textMuted
+                }}>
+                  <span style={{ fontSize: 20, lineHeight: 1 }}>{n.icon}</span>
+                  <span style={{ fontSize: 9, fontWeight: active ? 700 : 400, letterSpacing: "0.04em" }}>{n.label}</span>
+                  {active && <div style={{ width: 4, height: 4, borderRadius: "50%", background: T.accent, marginTop: -2 }} />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        /* ── DESKTOP LAYOUT ── */
+        <div style={{ display: "flex", height: "100dvh" }}>
+          {/* Sidebar */}
+          <div style={{ width: 200, background: T.surface, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", flexShrink: 0 }}>
+            <div style={{ padding: "20px 16px 16px", borderBottom: `1px solid ${T.border}` }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: T.textPrimary, letterSpacing: "-0.03em" }}>
+                <span style={{ color: T.accent }}>Life</span>OS
+              </div>
+              <div style={{ fontSize: 10, color: T.textMuted, marginTop: 2 }}>Personal Operating System</div>
+            </div>
+            <nav style={{ flex: 1, padding: "10px 8px", overflowY: "auto" }}>
+              {NAV.map(n => (
+                <button key={n.id} onClick={() => setView(n.id)} style={{
+                  width: "100%", textAlign: "left", display: "flex", alignItems: "center", gap: 10,
+                  padding: "8px 10px", borderRadius: 8, marginBottom: 2, border: "none", cursor: "pointer",
+                  background: view === n.id ? T.accent + "22" : "transparent",
+                  color: view === n.id ? T.accent : T.textSecondary,
+                  fontSize: 13, fontWeight: view === n.id ? 600 : 400, transition: "all 0.15s"
+                }}>
+                  <span style={{ fontSize: 14, width: 18, textAlign: "center" }}>{n.icon}</span>
+                  {n.label}
+                </button>
+              ))}
+            </nav>
+            <div style={{ padding: "12px 16px", borderTop: `1px solid ${T.border}` }}>
+              <div style={{ fontSize: 11, color: T.textMuted, marginBottom: 4 }}>Life Score</div>
+              <div style={{ fontSize: 22, fontWeight: 800, color: T.accent, fontFamily: "monospace" }}>{state.scores.life}</div>
+              <ProgressBar value={state.scores.life} height={3} />
+            </div>
+          </div>
+
+          {/* Main Content */}
+          <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column" }}>
+            {/* Top Bar */}
+            <div style={{ padding: "16px 24px", borderBottom: `1px solid ${T.border}`, display: "flex", alignItems: "center", justifyContent: "space-between", background: T.surface, position: "sticky", top: 0, zIndex: 10 }}>
+              <div>
+                <div style={{ fontSize: 17, fontWeight: 700, color: T.textPrimary }}>{currentNav?.label}</div>
+                <div style={{ fontSize: 11, color: T.textMuted }}>{today.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ fontSize: 11, color: T.textMuted, textAlign: "right" }}>
+                  <div style={{ color: T.green, fontWeight: 600 }}>🔥 {Math.max(...state.habits.map(h => h.streak))}d streak</div>
+                  <div>{state.completedToday}/{state.totalToday} tasks</div>
+                </div>
+                <div style={{ width: 32, height: 32, borderRadius: "50%", background: T.accent + "33", border: `2px solid ${T.accent}44`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 }}>👤</div>
+              </div>
+            </div>
+            {/* View Content */}
+            <div style={{ padding: "20px 24px", flex: 1 }}>
+              {views[view]}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
